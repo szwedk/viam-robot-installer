@@ -1,13 +1,13 @@
 # Unitree A2-W
 
-Use the Intel Core i7 development computer (PC2). Keep the quadruped stationary and connect a computer directly with the Unitree 8+2 Ethernet adapter.
+**Switch the A2-W off before connecting or removing a round plug.** Under the robot’s left side cover, locate port 6 or 7 using the [connector diagram on page 8](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8). Connect the Unitree 8+2 Ethernet adapter and laptop, then power on. Keep the quadruped stationary during setup.
 
 | [Body port](https://support.unitree.com/home/en/A2_SDK_Development_Guide/develop_module) | PC2 address | Laptop address if needed |
 | --- | --- | --- |
 | 6 · Ethernet 2 | 192.168.124.162 | 192.168.124.99/24 |
 | 7 · Ethernet 1 | 192.168.123.162 | 192.168.123.99/24 |
 
-Both addresses lead to the same PC2. Leave PC1 and the optional compute dock alone. Keep Wi-Fi as the laptop’s internet connection and leave the Ethernet gateway blank.
+Both addresses lead to the same Intel Core i7 development computer (PC2). Leave PC1 and the optional compute dock alone. Keep Wi-Fi as the laptop’s internet connection and leave the Ethernet gateway blank.
 
 ## Install
 

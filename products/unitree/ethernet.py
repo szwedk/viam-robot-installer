@@ -9,7 +9,7 @@ import time
 from products.x2.ethernet import direct, mac_links, matching_links, output
 
 PC2 = ("192.168.123.162", "192.168.124.162")
-NO_CABLE = ("Connect the PC2 cable. Set only the wired adapter to 192.168.123.99/24 "
+NO_CABLE = ("Power off before changing round connectors. Check the PC2 cable. Set only the wired adapter to 192.168.123.99/24 "
             "or 192.168.124.99/24 with no gateway, then retry.")
 
 
@@ -100,7 +100,7 @@ def wired_pc2(requested=None):
             if _responds(dev, host) and _temporary(dev, service, attempted) and direct(dev, host):
                 yield host
                 return
-        raise SystemExit("PC2 did not reply. Check power and the cable port.")
+        raise SystemExit("PC2 did not reply. Power off before changing round connectors.")
     finally:
         if _temporary(dev, service, attempted):
             subprocess.run(["networksetup", "-setdhcp", service], check=True, timeout=10)
