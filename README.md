@@ -26,7 +26,7 @@ Use a **development Ethernet port**. Installation requires a supported PC2 sandb
 ./install.py x2 --check
 ```
 
-Use a separate Ubuntu companion for Bluetooth or Wi-Fi provisioning. Onboard setup is for development and still needs a physical end-to-end test.
+Use **one Viam machine per robot**. PC2 is the main part. Add other computers as sub-parts. The X2 guide covers automatic startup and live checks for internal demos.
 
 [X2 setup and demo](products/x2/README.md) · [Profile](products/x2.conf)
 
