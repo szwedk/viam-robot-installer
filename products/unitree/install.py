@@ -42,9 +42,16 @@ def load_profile(path, product="h2"):
         pc2.require(sep and key not in profile, "Expected one KEY=value per line in the Unitree profile.")
         profile[key] = " ".join(shlex.split(value, comments=True))
     pc2.require(profile.get("INSTALLER") == product, f"Choose the {product} profile.")
-    pc2.require(profile.get("MODE") in MODES, "MODE must be portal or app.")
-    pc2.require(profile.get("ROBOT_HOST") in {f"unitree@{ip}" for ip in pc2.ADDRESSES},
-                "ROBOT_HOST must be the wired unitree@PC2 address.")
+    if "TARGET" in profile:
+        pc2.require(product == "a2w" and profile["TARGET"] == "dock"
+                    and profile.get("ROBOT_HOST") == "unitree@" + DOCK
+                    and profile.get("PC_CABLE_IP") == "192.168.123.99/24",
+                    "Use the A2-W dock profile for PC3 on 192.168.123.164.")
+        profile.setdefault("HOTSPOT_PREFIX", "A2W")
+    else:
+        pc2.require(profile.get("MODE") in MODES, "MODE must be portal or app.")
+        pc2.require(profile.get("ROBOT_HOST") in {f"unitree@{ip}" for ip in pc2.ADDRESSES},
+                    "ROBOT_HOST must be the wired unitree@PC2 address.")
     pc2.require(profile.get("MODEL") and profile.get("MANUFACTURER"), "Set MODEL and MANUFACTURER.")
     pc2.require(re.fullmatch(r"[A-Za-z0-9_-]{1,25}", profile.get("HOTSPOT_PREFIX", "")),
                 "Use 1–25 letters, numbers, hyphens or underscores for HOTSPOT_PREFIX.")
@@ -198,6 +205,8 @@ def setup(remote, host, args):
     print(f"\n{name}  ·  {'Jetson Orin NX' if dock else 'Intel i7'}  ·  {computer}")
     print("Wi-Fi       ", radios or "No adapter detected")
     print("Bluetooth   ", info["bluetooth"])
+    if dock:
+        print("Body link   ", info.get("body_link", "PC2 connection unconfirmed."))
     status = {"new": "Not installed", "staged": f"Agent {pc2.VERSION} installed · waiting for setup"}
     print("Viam        ", status.get(info["state"], f"{info['state']} · {info['service']}"))
     if not info["route"]:
@@ -214,12 +223,13 @@ def setup(remote, host, args):
         print("This PC2 reports A2. Check the physical label for the wheeled A2-W variant.")
     if args.check:
         return
+    role = {"pc2_subpart": True} if getattr(args, "pc2_subpart", False) else {}
     if getattr(args, "verify", None):
         data = machine_file(args.verify)
         part = validate_demo(data)
         options = shlex.join(["verify", "", part, *args.labels])
         remote(admin + options, interactive=True)
-        asyncio.run(asyncio.wait_for(confirm_in_viam(data, args.unit, True), timeout=45))
+        asyncio.run(asyncio.wait_for(confirm_in_viam(data, args.unit, True, **role), timeout=45))
         return
     if info["state"] not in ("new", "staged"):
         if not (args.stage or args.config or args.fragment or args.mode):
@@ -243,7 +253,7 @@ def setup(remote, host, args):
         pc2.validate_config(data)
         if getattr(args, "unit", None):
             validate_demo(data)
-            asyncio.run(asyncio.wait_for(confirm_in_viam(data, args.unit, False), timeout=30))
+            asyncio.run(asyncio.wait_for(confirm_in_viam(data, args.unit, False, **role), timeout=30))
         payload["machine"] = data
         print("This starts the selected machine and its configured software. Use an empty machine for a new robot.")
         if input(f"Connect this {name} to that machine? [y/N] ").strip().lower() not in ("y", "yes"):
@@ -268,6 +278,7 @@ def run_profile(remote, host, args, product=None):
         product = pc2.HOSTS.get(hostname)
         pc2.require(product, "Unrecognized PC2. Check the robot label and its development Ethernet port.")
         args.profile = load_profile(PRODUCTS / (product + ".conf"), product)
+        pc2.require(args.profile.get("TARGET") != "dock", "Use the A2-W dock launcher for this profile.")
         args.labels = labels(args.profile)
     setup(remote, host, args)
 
@@ -279,11 +290,13 @@ def labels(profile):
 def main(product="h2"):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--profile", type=Path, help="Unitree product profile")
-    parser.add_argument("--host", help="PC2 wired IP address")
+    parser.add_argument("--host", help="wired IP address of the selected computer")
     parser.add_argument("--unit", help="asset label for SSH and Viam, e.g. a2w-demo-01")
     parser.add_argument("--identity", type=Path, help="SSH identity file")
     if product == "a2w":
         parser.add_argument("--dock", action="store_true", help="use the Jetson dock (PC3) instead of Intel PC2")
+        parser.add_argument("--pc2-subpart", action="store_true",
+                            help="use the existing <unit>-pc2 sub-part on Intel PC2 with --link or --verify")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", "--dry-run", action="store_true", help="check the device without making changes")
     action.add_argument("--stage", action="store_true", help="install and wait for setup without changing networking")
@@ -298,6 +311,17 @@ def main(product="h2"):
     parser.add_argument("--mode", choices=MODES, help="select wireless setup instead of showing the menu")
     parser.add_argument("--fragment", type=uuid.UUID, metavar="ID", help="override the saved fragment (defaults to app)")
     args = parser.parse_args()
+    custom_profile = args.profile and product and args.profile.resolve() != PRODUCTS / (product + ".conf")
+    if product is None:
+        if not (args.check or args.stage) or args.profile or not args.host:
+            parser.error("Use the root installer for automatic PC2 detection.")
+    else:
+        args.profile = load_profile(args.profile or PRODUCTS / (product + ".conf"), product)
+        args.labels = labels(args.profile)
+        if args.profile.get("TARGET") == "dock":
+            args.dock = True
+    if product == "a2w" and args.pc2_subpart and (args.dock or not (args.link or args.verify)):
+        parser.error("--pc2-subpart needs Intel PC2, --unit and either --link or --verify.")
     if product == "a2w" and args.dock:
         if args.host not in (None, DOCK, "unitree@" + DOCK):
             parser.error(f"--dock only supports {DOCK}.")
@@ -318,13 +342,6 @@ def main(product="h2"):
         args.config = args.link
     if (args.check or args.stage or args.config or args.cable_only or args.verify) and (args.mode or args.fragment):
         parser.error("--mode and --fragment are only for wireless setup or --write-defaults")
-    custom_profile = args.profile and product and args.profile.resolve() != PRODUCTS / (product + ".conf")
-    if product is None:
-        if not (args.check or args.stage) or args.profile or not args.host:
-            parser.error("Use the root installer for automatic PC2 detection.")
-    else:
-        args.profile = load_profile(args.profile or PRODUCTS / (product + ".conf"), product)
-        args.labels = labels(args.profile)
     if args.write_defaults:
         mode = args.mode or ("app" if args.fragment else args.profile["MODE"])
         fragment = str(args.fragment or args.profile.get("FRAGMENT_ID") or "")

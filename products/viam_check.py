@@ -46,7 +46,7 @@ def check_main(unit, machine, part):
         raise SystemExit("Choose this robot's main part. Add extra computers as sub-parts on the same machine.")
 
 
-async def confirm_in_viam(data, unit, live):
+async def confirm_in_viam(data, unit, live, *, pc2_subpart=False):
     cloud = _cloud(data)
     key = cloud.get("api_key")
     if not key:
@@ -65,8 +65,14 @@ async def confirm_in_viam(data, unit, live):
         try:
             part = await app.app_client.get_robot_part(cloud["id"])
             machine = await app.app_client.get_robot(part.robot)
-            check_main(unit, machine, part)
-            print(f"Viam machine      {machine.name} / {part.name} (main)")
+            if pc2_subpart:
+                if (not unit or machine.name != unit or part.main_part or part.name != f"{unit}-pc2"
+                        or part.robot != machine.id or part.id != cloud["id"]):
+                    raise SystemExit("Choose the PC2 sub-part of this robot, named <unit>-pc2.")
+            else:
+                check_main(unit, machine, part)
+            role = "PC2 sub-part" if pc2_subpart else "main"
+            print(f"Viam machine      {machine.name} / {part.name} ({role})")
         finally:
             app.close()
         if live:

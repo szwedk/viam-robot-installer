@@ -94,7 +94,7 @@ def command(argv):
     else:
         raise SystemExit("Choose h2, x2 or a2w. Run ./install.py --help for examples.")
     script = "install.py"
-    if model == "a2w" and not args and sys.stdin.isatty() and choose_dock():
+    if model == "a2w" and not profile and not args and sys.stdin.isatty() and choose_dock():
         args.append("--dock")
     if model == "x2" and args and args[0] == "--companion":
         script = "companion.py"

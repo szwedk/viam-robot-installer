@@ -76,6 +76,22 @@ class ViamChecks(unittest.IsolatedAsyncioTestCase):
                 await confirm_in_viam(DATA, unit, True)
         self.dial.assert_not_awaited()
 
+    async def test_pc2_subpart_must_match_machine_name_part_id_and_role(self):
+        self.part.name = UNIT + "-pc2"
+        self.part.main_part = False
+        await confirm_in_viam(DATA, UNIT, False, pc2_subpart=True)
+        self.assertIn("PC2 sub-part", self.output.getvalue())
+        with self.assertRaisesRegex(SystemExit, "main part"):
+            await confirm_in_viam(DATA, UNIT, False)
+        for field, bad in (("main_part", True), ("name", UNIT + "-other"),
+                           ("id", "bad-id"), ("robot", "different-machine")):
+            with self.subTest(field=field), patch.object(self.part, field, bad), \
+                    self.assertRaisesRegex(SystemExit, "PC2 sub-part"):
+                await confirm_in_viam(DATA, UNIT, False, pc2_subpart=True)
+        with self.assertRaisesRegex(SystemExit, "PC2 sub-part"):
+            await confirm_in_viam(DATA, "a2w-demo-02", False, pc2_subpart=True)
+        self.dial.assert_not_awaited()
+
     async def test_live_checks_status_and_closes_connection(self):
         self.robot.get_machine_status.return_value = {
             "state": "STATE_RUNNING", "resources": [{"state": "STATE_READY"}]}

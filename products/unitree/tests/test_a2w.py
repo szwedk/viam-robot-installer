@@ -187,6 +187,45 @@ class A2W(unittest.TestCase):
 
 
 class Dock(unittest.TestCase):
+    def test_dedicated_profile_always_selects_pc3(self):
+        path = install.PRODUCTS / "a2w" / "dock.conf"
+        integration = ["install.py", "--profile", str(path), "--unit", "a2w-demo-01"]
+        with patch("sys.argv", [*integration, "--check"]), \
+                patch("products.unitree.ethernet.matching_links", return_value={("en0", install.DOCK)}), \
+                patch("install.connection") as connect, patch("install.setup") as setup:
+            install.main("a2w")
+            connect.assert_called_once_with(install.DOCK, "a2w-demo-01", None, dock=True)
+            self.assertTrue(setup.call_args.args[2].dock)
+        for invalid in (["--host", IP], ["--pc2-subpart", "--link", "unused.json"], ["--mode", "portal"]):
+            with self.subTest(invalid=invalid), patch("sys.argv", integration + invalid), \
+                    patch("install.connection") as connect, self.assertRaises(SystemExit):
+                install.main("a2w")
+            connect.assert_not_called()
+        for before, after in (("123.164", "123.162"), ("123.99", "123.164"), ("TARGET=dock", "TARGET=auto")):
+            with self.subTest(before=before), patch.object(Path, "read_text", return_value=path.read_text().replace(before, after)), \
+                    self.assertRaises(SystemExit):
+                install.load_profile(path, "a2w")
+
+    def test_subpart_is_opt_in_and_pc2_only(self):
+        args = ["install.py", "--pc2-subpart"]
+        for invalid in (["--check"], ["--stage"], ["--link", "part.json"],
+                        ["--unit", "unit", "--dock", "--link", "part.json"]):
+            with self.subTest(invalid=invalid), patch("sys.argv", args + invalid), \
+                    patch("install.connection") as connect, self.assertRaises(SystemExit):
+                install.main("a2w")
+            connect.assert_not_called()
+        data = json.dumps(dict(cloud=dict(id=PART, app_address="https://app.viam.com",
+                                          api_key=dict(id="fixture", key="demo")))).encode()
+        for check in (False, True):
+            remote = Mock(return_value=status(state="machine file present" if check else "staged"))
+            opts = options(pc2_subpart=True, **{"verify" if check else "config": Path("part.json")})
+            with patch("install.machine_file", return_value=data), \
+                    patch("install.confirm_in_viam", new_callable=AsyncMock, side_effect=SystemExit()) as confirm, \
+                    self.assertRaises(SystemExit):
+                install.setup(remote, IP, opts)
+            confirm.assert_awaited_once_with(data, opts.unit, check, pc2_subpart=True)
+            self.assertEqual(remote.call_count, 2 if check else 1)
+
     def test_dock_requires_asset_label_and_preserves_network(self):
         for args in (["--check"], ["--stage"], ["--unit", "a", "--mode", "portal"],
                      ["--unit", "a", "--fragment", PART], ["--unit", "a", "--host", IP],

@@ -68,10 +68,28 @@ def verify_dock(arch, model, interfaces, endpoint):
             "Expected an A2-W Jetson Orin NX dock at 192.168.123.164.")
     bridge = any(dev["ifname"] == "br0" and dev.get("operstate") == "UP"
                  and any(addr["local"] == endpoint for addr in dev["addr_info"]) for dev in interfaces)
-    port = any(dev.get("master") == "br0" and dev.get("link_type") == "ether"
-               and dev.get("operstate") == "UP" and not dev["wireless"]
-               and (Path("/sys/class/net") / dev["ifname"] / "device").exists() for dev in interfaces)
-    require(bridge and port, "Expected the A2-W dock address on br0 with an active wired Ethernet port.")
+    ports = {dev["ifname"] for dev in interfaces
+             if dev.get("master") == "br0" and dev.get("link_type") == "ether"
+             and dev.get("operstate") == "UP" and not dev["wireless"]
+             and (Path("/sys/class/net") / dev["ifname"] / "device").exists()}
+    require(bridge and ports, "Expected the A2-W dock address on br0 with an active wired Ethernet port.")
+    return ports
+
+
+def dock_body_link(interfaces, ports):
+    if len(ports) < 2:
+        return "Only one active Ethernet link on br0. PC2 connection unconfirmed."
+    if any(dev.get("master") == "br0" and dev["ifname"] not in ports
+           and dev.get("operstate") != "DOWN" for dev in interfaces):
+        return "Multiple Ethernet links. Skipped ping because br0 has other members."
+    try:
+        reply = subprocess.run(["ping", "-n", "-I", "br0", "-c", "1", "-W", "1", "192.168.123.162"],
+                               capture_output=True, timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
+        return "Multiple Ethernet links. PC2 ping unavailable."
+    if reply.returncode:
+        return "Multiple Ethernet links. No ping reply from 192.168.123.162."
+    return "192.168.123.162 answered a ping. PC2 identity and Viam status unverified."
 
 
 def radio_status():
@@ -131,16 +149,18 @@ def advertising_name():
     return None
 
 
-def inspect(endpoint, product="h2"):
+def inspect(endpoint, product="h2", *, check_body=True):
     interfaces = json.loads(run("ip", "-j", "address", "show"))
     for dev in interfaces:
         dev["wireless"] = is_wifi(Path("/sys/class/net") / dev["ifname"])
     if product == "a2w-dock":
-        verify_dock(platform.machine(), Path("/proc/device-tree/model").read_text(), interfaces, endpoint)
+        ports = verify_dock(platform.machine(), Path("/proc/device-tree/model").read_text(), interfaces, endpoint)
     else:
         cpu = Path("/proc/cpuinfo").read_text().split("\n\n")[0]
         verify_pc2(platform.node(), platform.machine(), cpu, interfaces, endpoint, product)
     info = dict(hostname=platform.node().lower(), **radio_status(), state=state(), service=prop("ActiveState"))
+    if product == "a2w-dock" and check_body:
+        info["body_link"] = dock_body_link(interfaces, ports)
     info["route"] = any(run("ip", family, "route", "show", "default") for family in ("-4", "-6"))
     if (info["bluetooth"] == "present" and prop("DropInPaths") == str(OVERRIDE)
             and info["service"] == "active" and not os.path.lexists(CREDENTIALS)):
@@ -285,7 +305,7 @@ def install(endpoint, product, mode, upload, fragment, manufacturer, model, pref
     if product == "a2w-dock":
         require(mode in ("stage", "wired", "verify"), "Dock setup preserves the existing network.")
     os.umask(0o077)
-    info = inspect(endpoint, product)
+    info = inspect(endpoint, product, check_body=False)
     if mode == "verify":
         check_link(info, fragment)
         return

@@ -37,9 +37,9 @@ Use **one Viam machine per robot**. PC2 is the main part. Add other computers as
 
 For the **Jetson dock (PC3)**, have the robot lie down and turn off both batteries before handling round plugs. Connect the 8+2 adapter to [dock port 4](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=34), the middle round socket on the network side. Power on, wait for the dock to boot, then choose **A2-W Jetson PC3** and enter the robot’s label.
 
-To check the cable without signing in, run `./install.py a2w --dock --cable-only`. The guide also covers Intel PC2.
+To check the cable without signing in, run `./install.py a2w --dock --cable-only`. Use one Viam machine for the dock and body.
 
-[A2-W setup and demo](products/a2w/README.md) · [Profile](products/a2w.conf)
+[A2-W setup and demo](products/a2w/README.md) · [PC3 dock profile](products/a2w/dock.conf) · [PC2 profile](products/a2w.conf)
 
 </details>
 

@@ -1,6 +1,6 @@
 # Unitree A2-W
 
-Use **one Viam machine per robot**. Choose the Jetson in the top dock (PC3) or the Intel computer in the body (PC2) as its main part. Use a unique label for each robot, such as `a2w-demo-01`. Keep that label when reconnecting. Each dock has its own SSH key even though the wired address is shared.
+Use **one Viam machine per robot**. For a robot with a Jetson dock, use PC3 as the main part and add the Intel body computer (PC2) as a sub-part. Use the robot’s label, such as `a2w-demo-01`, every time you connect. The installer stores a separate SSH fingerprint for each dock.
 
 ## Install on the top dock
 
@@ -9,7 +9,13 @@ Use **one Viam machine per robot**. Choose the Jetson in the top dock (PC3) or t
 3. Power on and allow about two minutes for PC3 to boot. Keep the robot stationary and the laptop on Wi-Fi. Double-click **Install Robot.command** on macOS or run `./install.py --auto-stage` on Linux.
 4. Select **Unitree A2-W** if asked, then **A2-W Jetson PC3**. Enter the label, verify the SSH fingerprint and sign in as `unitree`. Confirm the hardware before installation.
 
-The installer checks for a Jetson Orin NX on the wired bridge, verifies the ARM64 download and leaves Viam Agent stopped. It preserves the dock’s network settings and any existing Viam setup. **Stop here for a customer unit.**
+The installer verifies the Jetson Orin NX and the ARM64 download. It leaves a new agent stopped and unlinked, preserves network settings and protects existing installs. **Stop here for a customer unit.**
+
+To skip the computer menu, use the [dock profile](dock.conf) from the repository root.
+
+```sh
+./install-over-cable.sh --config products/a2w/dock.conf --stage
+```
 
 ## Bring an internal demo online
 
@@ -22,7 +28,23 @@ Use Python 3.11+ with `viam-sdk` installed on the laptop. Substitute the actual 
 ./install.py a2w --dock --unit a2w-demo-01 --verify ~/a2w-demo-01.json
 ```
 
-Allow time for Viam Server to download before verification. The check matches the installed part ID, confirms the service is enabled and running, then queries Viam for server version and resource status. Remove temporary credentials afterward. If you later add another computer, use [a sub-part with its own credentials](https://docs.viam.com/hardware/multi-machine/add-a-sub-part/).
+Allow time for Viam Server to download before verification. The check matches the installed part ID, confirms the service is enabled and running, then queries Viam for server version and resource status. Remove temporary credentials afterward.
+
+## Add PC2 to the same machine
+
+Run `./install.py a2w --dock --unit a2w-demo-01 --check` to check the dock and its body link. If only one Ethernet link is active, the installer cannot confirm a path to PC2. Check the short jumper between dock port 5 and body port 7 with the robot fully off. A ping alone cannot verify PC2 or its Viam service.
+
+In Viam, open the existing machine and [add a sub-part](https://docs.viam.com/hardware/multi-machine/add-a-sub-part/) named `<unit>-pc2`. Save that part’s own cloud credentials separately. Viam can show **Mixed** until the new part connects.
+
+Connect directly to the Intel computer using the table below. These commands require internet on PC2 for Viam to come online. Use the same unit label for both computers.
+
+```sh
+./install.py a2w --unit a2w-demo-01 --check
+./install.py a2w --unit a2w-demo-01 --pc2-subpart --link ~/a2w-demo-01-pc2.json
+./install.py a2w --unit a2w-demo-01 --pc2-subpart --verify ~/a2w-demo-01-pc2.json
+```
+
+The sub-part check rejects the main part’s file and files from a different unit. We verified the dock install and both cloud roles. The Intel install still needs a hardware test.
 
 ## Check a connection
 
