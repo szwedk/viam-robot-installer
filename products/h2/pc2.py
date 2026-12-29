@@ -110,7 +110,7 @@ def state():
 
 def advertising_name():
     status = run("bluetoothctl", "show", optional=True)
-    match = re.search(r"Alias:\s+(H2-[0-9A-F]{6})\b", status)
+    match = re.search(r"Alias:\s+([A-Za-z0-9_-]{1,25}-[0-9A-F]{6})\b", status)
     if match and re.search(r"ActiveInstances:\s+0x0*[1-9a-fA-F]", status):
         return match.group(1)
     return None
@@ -181,22 +181,23 @@ def stage(data):
             "Cannot verify the installed service. Leave it stopped and inspect PC2.")
 
 
-def settings_for(interface, fragment, phone):
-    name = "H2-" + secrets.token_hex(3).upper()
-    settings = dict(manufacturer="Unitree", model="H2", hotspot_ssid=name,
-                    hotspot_interface=interface, disable_wifi_provisioning=phone,
+def settings_for(interface, fragment, phone, manufacturer="Unitree", model="Unitree H2", prefix="H2"):
+    name = prefix + "-" + secrets.token_hex(3).upper()
+    settings = dict(manufacturer=manufacturer, model=model, hotspot_ssid=name,
+                    disable_wifi_provisioning=phone,
                     disable_bt_provisioning=not phone, disable_captive_portal_redirect=True,
                     bluetooth_trust_all=False, device_reboot_after_offline_minutes=0)
-    if phone:
-        # The stock mobile app requires Viam's built-in Bluetooth passphrase.
+    if interface:
+        settings["hotspot_interface"] = interface
+    if fragment or phone:
+        require(fragment, "App setup needs an H2 fragment ID.")
         settings["fragment_id"] = str(uuid.UUID(fragment))
-    else:
+    if not phone:
         settings["hotspot_password"] = secrets.token_hex(8)
     return {"network_configuration": settings}
 
 
-def start_setup(interface, fragment, phone):
-    settings = settings_for(interface, fragment, phone)
+def start_setup(settings, phone):
     network = settings["network_configuration"]
     name = network["hotspot_ssid"]
     write(DEFAULTS, json.dumps(settings).encode())
@@ -236,7 +237,7 @@ def start_setup(interface, fragment, phone):
         raise
 
 
-def install(endpoint, mode, upload, fragment):
+def install(endpoint, mode, upload, fragment, manufacturer, model, prefix):
     require(os.geteuid() == 0, "PC2 administrator access is required.")
     os.umask(0o077)
     info = inspect(endpoint)
@@ -244,8 +245,8 @@ def install(endpoint, mode, upload, fragment):
     require(mode in ("stage", "phone", "hotspot", "wired"), "Unknown setup option.")
     require(mode != "hotspot" or info["hotspot"], "A managed Wi-Fi adapter with AP support is required.")
     require(mode != "phone" or info["phone"], "Phone setup needs one managed Wi-Fi radio and Bluetooth.")
-    if mode == "phone":
-        uuid.UUID(fragment)
+    if mode in ("phone", "hotspot"):
+        settings = settings_for(info[mode], fragment, mode == "phone", manufacturer, model, prefix)
     if mode == "wired":
         config = (Path(upload) / "machine").read_bytes()
         validate_config(config)
@@ -260,7 +261,7 @@ def install(endpoint, mode, upload, fragment):
         require(prop("ActiveState") == "active", "Check the agent with journalctl -u viam-agent.")
         print("Agent started. Check app.viam.com for Live once PC2 has internet.")
     else:
-        start_setup(info[mode], fragment, mode == "phone")
+        start_setup(settings, mode == "phone")
 
 
 if __name__ == "__main__":

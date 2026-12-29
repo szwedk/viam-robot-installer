@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
+import shlex
 import socket
 import tempfile
 import unittest
@@ -14,11 +15,77 @@ import pc2
 
 
 def options(**args):
-    defaults = dict(check=False, stage=False, fragment=None, config=None)
+    defaults = dict(check=False, stage=False, fragment=None, config=None,
+                    mode=None, profile=install.load_profile(install.PROFILE))
     return argparse.Namespace(**{**defaults, **args})
 
 
 class Installer(unittest.TestCase):
+    def invoke(self, *args):
+        with patch("sys.argv", ["install.py", *map(str, args)]), \
+                patch("socket.getaddrinfo", side_effect=AssertionError("Unexpected discovery")), \
+                patch("subprocess.run", side_effect=AssertionError("Unexpected subprocess")), \
+                redirect_stdout(io.StringIO()):
+            install.main()
+
+    def test_local_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "first", Path(tmp) / "second"
+            for path in (first, second):
+                self.invoke("--write-defaults", path)
+            net, other = [json.loads(p.read_text())["network_configuration"] for p in (first, second)]
+            self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+            self.assertEqual((net["manufacturer"], net["model"]), ("Unitree", "Unitree H2"))
+            self.assertRegex(net["hotspot_ssid"], r"^H2-[A-F0-9]{6}$")
+            self.assertNotEqual(net["hotspot_password"], other["hotspot_password"])
+            self.assertTrue(net["disable_bt_provisioning"])
+            self.assertFalse(net["disable_wifi_provisioning"])
+            self.assertNotIn("fragment_id", net)
+            self.assertNotIn("hotspot_interface", net)
+            with self.assertRaises(SystemExit):
+                self.invoke("--write-defaults", first)
+            self.assertEqual(json.loads(first.read_text())["network_configuration"], net)
+
+    def test_saved_fragment_and_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "profile.conf"
+            saved, override = str(uuid.uuid4()), str(uuid.uuid4())
+            profile.write_text(install.PROFILE.read_text().replace("FRAGMENT_ID=", "FRAGMENT_ID=" + saved))
+            for name, args, fragment, phone in [
+                    ("portal", [], saved, False),
+                    ("phone", ["--mode", "app"], saved, True),
+                    ("override", ["--fragment", override], override, True)]:
+                path = Path(tmp) / name
+                self.invoke("--profile", profile, "--write-defaults", path, *args)
+                net = json.loads(path.read_text())["network_configuration"]
+                self.assertEqual(net["fragment_id"], fragment)
+                self.assertEqual(net["disable_wifi_provisioning"], phone)
+                self.assertEqual(net["disable_bt_provisioning"], not phone)
+
+    def test_dry_run_and_machine_file(self):
+        with patch("install.connection") as connect, patch("install.setup") as setup:
+            self.invoke("--host", "unitree@" + pc2.ADDRESSES[0], "--dry-run")
+            connect.assert_called_once_with(pc2.ADDRESSES[0])
+            self.assertTrue(setup.call_args.args[2].check)
+            self.invoke("--host", pc2.ADDRESSES[0], "--config", "viam.json")
+            self.assertEqual(setup.call_args.args[2].config, Path("viam.json"))
+
+    def test_saved_fragment_sent_to_pc2_only_for_wireless_setup(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("install.connection") as connect:
+            profile = Path(tmp) / "profile.conf"
+            fragment = str(uuid.uuid4())
+            profile.write_text(install.PROFILE.read_text().replace("FRAGMENT_ID=", "FRAGMENT_ID=" + fragment))
+            info = dict(state="staged", service="inactive", wifi={}, bluetooth="present",
+                        route=True, phone="wlan0", hotspot="wlan0")
+            for mode, choice in [("phone", "1"), ("hotspot", "2")]:
+                remote = Mock(side_effect=[json.dumps(info), b"/tmp/h2.1234567890", None, None])
+                connect.return_value.__enter__.return_value = remote
+                with patch("builtins.input", side_effect=[choice, "yes"]):
+                    self.invoke("--profile", profile, "--host", pc2.ADDRESSES[0])
+                command = shlex.split(remote.call_args_list[2].args[0])
+                self.assertEqual(command[-6:], [mode, "/tmp/h2.1234567890", fragment,
+                                                "Unitree", "Unitree H2", "H2"])
+
     def test_scoped_ethernet_discovery(self):
         answer = (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("fe80::1", 22, 0, 7))
         with patch("socket.getaddrinfo", return_value=[answer]), \
