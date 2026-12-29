@@ -1,4 +1,4 @@
-"""Choose a direct Unitree PC2 cable, optionally borrowing a self-assigned Mac link."""
+"""Choose a direct Unitree cable, optionally borrowing a self-assigned Mac link."""
 
 from contextlib import contextmanager
 import re
@@ -60,7 +60,7 @@ def _responds(dev, host):
 
 
 def wired_pc2(requested=None):
-    """Only the Intel developer computer can be an installation target."""
+    """Restrict PC2 operations to the Intel developer computer."""
     if requested is not None:
         if requested.startswith("unitree@"):
             requested = requested.split("@", 1)[1]
@@ -70,7 +70,7 @@ def wired_pc2(requested=None):
 
 
 def wired_dock():
-    """Direct Ethernet for the optional A2-W dock connectivity check."""
+    """Direct Ethernet for the A2-W expansion dock."""
     return _wired((DOCK,), "A2-W dock")
 
 

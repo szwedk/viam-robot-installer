@@ -37,7 +37,8 @@ class Launcher(unittest.TestCase):
         self.assertIn("--run", self.cli(CABLE, "--config", "products/x2.conf", "--help"))
         self.assertIn("--write-defaults", self.cli("./install.py", "x2", "--companion", "--help"))
 
-    def test_automatic_mode_selects_one_direct_cable(self):
+    @patch("sys.stdin.isatty", return_value=False)
+    def test_automatic_mode_selects_one_direct_cable(self, _):
         for model, ip in (("x2", "10.0.200.41"), ("x2", "10.0.1.41"), ("unitree", "192.168.124.162"),
                           ("unitree", "192.168.123.162")):
             with self.subTest(model=model, ip=ip), patch("install.matching_links", return_value={("en0", ip)}):
@@ -48,6 +49,16 @@ class Launcher(unittest.TestCase):
         with patch("install.matching_links", return_value={("en0", "10.0.1.41"), ("en1", "192.168.124.162")}), \
                 self.assertRaises(SystemExit):
             install.command(["--auto-stage"])
+
+    def test_dock_requires_explicit_selection(self):
+        with patch("sys.stdin.isatty", return_value=True), \
+                patch("install.matching_links", return_value={("en0", "192.168.123.162")}), \
+                patch("builtins.input", side_effect=["1", "2", "3", "2", ""]):
+            self.assertEqual(install.command(["--auto-stage"])[-3:], ["--host", "192.168.123.162", "--stage"])
+            self.assertEqual(install.command(["--auto-check"])[-2:], ["--dock", "--check"])
+            self.assertEqual(install.command([])[-1], "--dock")
+            with self.assertRaises(SystemExit):
+                install.command(["--auto-stage"])
 
     def test_no_guess_when_link_is_unknown(self):
         with patch("install.matching_links", return_value=set()), patch("builtins.input", return_value=""), \

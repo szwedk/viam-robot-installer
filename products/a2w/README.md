@@ -1,42 +1,43 @@
 # Unitree A2-W
 
-**Switch the A2-W off before connecting or removing a round plug.** Connect the Unitree 8+2 Ethernet adapter to one of the ports below, then power on. Keep the quadruped stationary during setup.
+Use **one Viam machine per robot**. Choose the Jetson in the top dock (PC3) or the Intel computer in the body (PC2) as its main part. Use a unique label for each robot, such as `a2w-demo-01`. Keep that label when reconnecting. Each dock has its own SSH key even though the wired address is shared.
 
-| Connection | PC2 address | Laptop address if needed |
-| --- | --- | --- |
-| [Top dock 4](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=34) · middle round socket beside USB-C | 192.168.123.162 | 192.168.123.99/24 |
-| [Body 6](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8) · Ethernet 2 | 192.168.124.162 | 192.168.124.99/24 |
-| [Body 7](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8) · Ethernet 1 | 192.168.123.162 | 192.168.123.99/24 |
+## Install on the top dock
 
-Both PC2 addresses lead to the same [Intel Core i7 development computer](https://support.unitree.com/home/en/A2_SDK_Development_Guide/develop_module). Leave dock port 5 connected to body port 7. Keep Wi-Fi as the laptop’s internet connection and leave the Ethernet gateway blank.
+1. Have the robot lie down on level ground, then [switch off both batteries](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=12). Only handle round plugs with power off.
+2. Connect the Unitree 8+2 Ethernet adapter to **port 4**, the middle of the three round sockets on the side with two USB-C ports. Connect the other end to the laptop. Leave the dock’s body link and power cables in place. [Dock diagram](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=34)
+3. Power on and allow about two minutes for PC3 to boot. Keep the robot stationary and the laptop on Wi-Fi. Double-click **Install Robot.command** on macOS or run `./install.py --auto-stage` on Linux.
+4. Select **Unitree A2-W** if asked, then **A2-W Jetson PC3**. Enter the label, verify the SSH fingerprint and sign in as `unitree`. Confirm the hardware before installation.
 
-The dock has its own computer at `192.168.123.164`. Run `./install.py a2w --cable-only --host 192.168.123.164` to test it. If only the dock responds, check the dock-to-body connection with power off. Installation targets PC2.
+The installer checks for a Jetson Orin NX on the wired bridge, verifies the ARM64 download and leaves Viam Agent stopped. It preserves the dock’s network settings and any existing Viam setup. **Stop here for a customer unit.**
 
-## Install
+## Bring an internal demo online
 
-Double-click **Install Robot.command** from the repository root. Choose **Unitree A2-W** if prompted. On a Mac with a self-assigned Ethernet address, the installer can temporarily set the wired address and restore DHCP afterward. Linux users can set the wired address from the table.
+Connect the dock to approved Wi-Fi using its network settings. Ethernet to your laptop alone does not provide internet. Check [Viam Machines](https://app.viam.com/fleet/machines) for the label before creating a machine. For a new demo, start with an empty configuration. Save the main part’s cloud credentials JSON outside this repository.
 
-Check the SSH fingerprint before signing in as `unitree`. If the hostname only identifies an A2, confirm the physical label says A2-W. For multiple robots, use the label on each one with `--unit` so that SSH remembers each fingerprint separately.
-
-```sh
-./install.py a2w --cable-only
-./install.py a2w --unit a2w-demo-01 --check
-./install.py a2w --unit a2w-demo-01 --stage
-```
-
-A ping confirms connectivity. The signed-in check verifies the PC2 hostname, CPU and wired interface, then reports Wi-Fi, Bluetooth and existing Viam files. Staging installs the checksum-verified agent and leaves it stopped. Repeating it preserves existing links.
-
-## Internal demo
-
-1. Connect PC2 to the internet using a network approved for this robot. The laptop’s cable alone does not share internet.
-2. Look up the asset label in [Viam Machines](https://app.viam.com/fleet/machines). Create one empty machine only if it is new. Use PC2 as the main part and save its cloud credentials JSON outside this repository.
-3. With `viam-sdk` installed in a Python 3.11+ environment on the laptop, run the following commands. Use the same label throughout. Allow time for Viam Server to download before verifying.
+Use Python 3.11+ with `viam-sdk` installed on the laptop. Substitute the actual label and private file path. Linking starts the software configured on the machine.
 
 ```sh
-./install.py a2w --unit a2w-demo-01 --link ~/a2w-demo-01.json
-./install.py a2w --unit a2w-demo-01 --verify ~/a2w-demo-01.json
+./install.py a2w --dock --unit a2w-demo-01 --link ~/a2w-demo-01.json
+./install.py a2w --dock --unit a2w-demo-01 --verify ~/a2w-demo-01.json
 ```
 
-Linking checks the machine name and main part before copying credentials. Verification checks the installed part ID, the service and the live Viam response. Remove temporary credential files after verification.
+Allow time for Viam Server to download before verification. The check matches the installed part ID, confirms the service is enabled and running, then queries Viam for server version and resource status. Remove temporary credentials afterward. If you later add another computer, use [a sub-part with its own credentials](https://docs.viam.com/hardware/multi-machine/add-a-sub-part/).
 
-For a customer unit, stop after staging. Keep office Wi-Fi and demo credentials off the robot. Run `./install.py a2w` for setup options. Wireless provisioning can change network settings. App setup requires a compatible adapter and a Viam fragment ID.
+## Check a connection
+
+| Computer | Ethernet port | Computer address | Laptop address |
+| --- | --- | --- | --- |
+| Jetson PC3 | Dock 4 | `192.168.123.164` | `192.168.123.99/24` |
+| Intel PC2 | Body 7 | `192.168.123.162` | `192.168.123.99/24` |
+| Intel PC2 | Body 6 | `192.168.124.162` | `192.168.124.99/24` |
+
+Leave the wired gateway blank. On a Mac with a self-assigned Ethernet address, the installer can temporarily set the address and restore DHCP. If the Mac reports no link, wait for boot before troubleshooting. Verify cabling only with the robot powered off.
+
+```sh
+./install.py a2w --dock --cable-only
+./install.py a2w --dock --unit a2w-demo-01 --check
+./install.py a2w --dock --unit a2w-demo-01 --stage
+```
+
+For [Intel PC2](https://support.unitree.com/home/en/A2_SDK_Development_Guide/develop_module), use a [body port](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8) and omit `--dock`. If PC3 responds but PC2 does not, a successful dock install only confirms the Jetson. Check the dock-to-body link separately before using body sensors or controls.

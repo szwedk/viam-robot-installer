@@ -1,6 +1,7 @@
 """Read and verify Viam demo credentials on the installer computer."""
 
 import json
+import os
 import uuid
 
 
@@ -50,6 +51,8 @@ async def confirm_in_viam(data, unit, live):
     key = cloud.get("api_key")
     if not key:
         raise SystemExit("Verification needs a cloud credentials file with the machine API key.")
+    # The SDK logs warnings when it closes a healthy WebRTC session.
+    os.environ.setdefault("RUST_LOG", "error")
     try:
         from viam.app.viam_client import ViamClient
         from viam.robot.client import RobotClient

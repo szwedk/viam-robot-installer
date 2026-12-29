@@ -11,6 +11,7 @@ import uuid
 
 import install
 import pc2
+from products.x2 import profile_config
 
 IP = "192.168.123.162"
 PROFILE = install.PRODUCTS / "a2w.conf"
@@ -171,7 +172,7 @@ class A2W(unittest.TestCase):
             self.assertEqual(ping.call_args.args[0][-1], dock)
             connect.assert_not_called()
 
-    def test_dock_ip_is_never_an_install_target(self):
+    def test_dock_ip_alone_is_never_an_install_target(self):
         for action in ("--stage", "--check"):
             with patch("sys.argv", ["install.py", action, "--host", "192.168.123.164"]), \
                     patch("install.connection") as connect, self.assertRaises(SystemExit):
@@ -183,3 +184,97 @@ class A2W(unittest.TestCase):
             install.load_profile(install.PROFILE, "a2w")
         with self.assertRaises(SystemExit):
             install.load_profile(PROFILE, "h2")
+
+
+class Dock(unittest.TestCase):
+    def test_dock_requires_asset_label_and_preserves_network(self):
+        for args in (["--check"], ["--stage"], ["--unit", "a", "--mode", "portal"],
+                     ["--unit", "a", "--fragment", PART], ["--unit", "a", "--host", IP],
+                     ["--unit", "a", "--write-defaults", "unused"]):
+            with self.subTest(args=args), patch("sys.argv", ["install.py", "--dock", *args]), \
+                    patch("sys.stdin.isatty", return_value=False), patch("install.connection") as connect, \
+                    self.assertRaises(SystemExit):
+                install.main("a2w")
+            connect.assert_not_called()
+        with patch("os.geteuid", return_value=0), patch("pc2.inspect") as inspect:
+            for mode in ("hotspot", "phone"):
+                with self.assertRaises(SystemExit):
+                    pc2.install(install.DOCK, "a2w-dock", mode, "", "", "", "", "")
+            inspect.assert_not_called()
+
+    def test_dock_uses_direct_link_and_separate_host_key(self):
+        with patch("sys.argv", ["install.py", "--dock", "--check"]), \
+                patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="a2w-demo-01"), \
+                patch("products.unitree.ethernet.matching_links", return_value={("en0", install.DOCK)}) as link, \
+                patch("subprocess.run", return_value=Mock(returncode=0, stdout=status())) as ssh:
+            install.main("a2w")
+        link.assert_called_once_with((install.DOCK,))
+        self.assertEqual(ssh.call_count, 3)
+        for call in ssh.call_args_list:
+            self.assertIn("HostKeyAlias=viam-unitree-a2w-demo-01-pc3", call.args[0])
+            self.assertIn("unitree@" + install.DOCK, call.args[0])
+        command = shlex.split(ssh.call_args_list[1].args[0][-1])
+        self.assertEqual(command[-2:], [install.DOCK, "a2w-dock"])
+        self.assertNotIn("sudo", command)
+
+    def test_dock_checks_jetson_bridge_and_physical_wired_member(self):
+        bridge = dict(ifname="br0", operstate="UP", addr_info=[dict(local=install.DOCK)])
+        port = dict(ifname="eth12", master="br0", link_type="ether", wireless=False, operstate="UP")
+        model = "NVIDIA Jetson Orin NX Engineering Reference Developer Kit Super\0"
+        def verify(arch="aarch64", board=model, endpoint=install.DOCK, **member):
+            pc2.verify_dock(arch, board, [bridge, {**port, **member}], endpoint)
+        with patch("pathlib.Path.exists", return_value=True) as physical:
+            verify()
+            for changes in (dict(arch="x86_64"), dict(board="Jetson Nano"), dict(endpoint=IP),
+                            dict(wireless=True), dict(operstate="DOWN"), dict(master="other")):
+                with self.subTest(changes=changes), self.assertRaises(SystemExit):
+                    verify(**changes)
+            physical.return_value = False
+            with self.assertRaises(SystemExit):
+                verify()
+            physical.return_value = True
+            bridge["addr_info"] = [dict(local=IP)]
+            with self.assertRaises(SystemExit):
+                verify()
+
+    def test_stage_dock_uses_pinned_arm_agent(self):
+        self.assertEqual((pc2.VERSION, pc2.DOCK_SHA256),
+                         (profile_config.VERSION, profile_config.SHA256["aarch64"]))
+        remote = Mock(side_effect=[status(hostname="tegra-ubuntu"), b"/tmp/a2w-dock.1234567890", None, None, None])
+        with patch("builtins.input", return_value="yes"), patch("install.agent") as intel, \
+                patch("install.get_agent", return_value=b"arm64") as download:
+            install.setup(remote, install.DOCK, options(dock=True, stage=True))
+        intel.assert_not_called()
+        download.assert_called_once_with("aarch64")
+        self.assertEqual(remote.call_args_list[2].args[1], b"arm64")
+        command = shlex.split(remote.call_args_list[3].args[0])
+        self.assertEqual(command[-8:-5], [install.DOCK, "a2w-dock", "stage"])
+        scope = {"__name__": "__main__"}
+        with patch("sys.argv", ["-c", *command[-8:]]), patch("os.geteuid", return_value=1), \
+                self.assertRaisesRegex(SystemExit, "Administrator"):
+            exec(command[command.index("-c") + 1], scope)
+        self.assertEqual(scope["OVERRIDE"].name, "a2w-dock.conf")
+        self.assertEqual(scope["SHA256"], pc2.DOCK_SHA256)
+
+    def test_dock_declines_wrong_robot_and_protects_existing_setup(self):
+        for state in ("machine file present", "existing Viam setup", "new"):
+            remote = Mock(return_value=status(state=state))
+            with patch("builtins.input", return_value="n"), patch("install.get_agent") as download, \
+                    self.assertRaises(SystemExit):
+                install.setup(remote, install.DOCK, options(dock=True, stage=True))
+            download.assert_not_called()
+            self.assertEqual(remote.call_count, 1)
+
+    def test_dock_link_and_verify_use_main_part_checks(self):
+        data = json.dumps(dict(cloud=dict(id=PART, app_address="https://app.viam.com",
+                                          api_key=dict(id="test", key="demo")))).encode()
+        for verify in (False, True):
+            remote = Mock(side_effect=[status(state="machine file present"), None] if verify else
+                          [status(state="staged"), b"/tmp/a2w-dock.1234567890", None, None, None])
+            args = options(dock=True, **{"verify" if verify else "config": Path("demo.json")})
+            with patch("builtins.input", return_value="yes"), patch("install.machine_file", return_value=data), \
+                    patch("install.confirm_in_viam", new_callable=AsyncMock) as confirm:
+                install.setup(remote, install.DOCK, args)
+            confirm.assert_awaited_once_with(data, args.unit, verify)
+            command = shlex.split(remote.call_args_list[1 if verify else 3].args[0])
+            self.assertEqual(command[-8:-5], [install.DOCK, "a2w-dock", "verify" if verify else "wired"])

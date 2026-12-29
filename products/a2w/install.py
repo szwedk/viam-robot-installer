@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Unitree PC2 installer for the a2w profile."""
+"""Run the Unitree installer for the A2-W development computer."""
 from pathlib import Path
 import sys
 

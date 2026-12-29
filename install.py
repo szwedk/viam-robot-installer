@@ -27,18 +27,35 @@ def choose():
     return list(MODELS)[int(number) - 1]
 
 
+def choose_dock():
+    print("\n  1   Intel PC2 in the body\n  2   A2-W Jetson PC3 in the top dock")
+    choice = input("\nChoose the computer to use or press Return to exit   ").strip()
+    if not choice:
+        raise SystemExit(0)
+    if choice not in ("1", "2"):
+        raise SystemExit("Choose 1 or 2.")
+    return choice == "2"
+
+
 def automatic(check):
+    action = "--check" if check else "--stage"
     targets = {**dict.fromkeys(ADDRESSES, "unitree"), **dict.fromkeys(WIRED, "x2")}
     matches = matching_links(targets)
     if len(matches) > 1:
         raise SystemExit("Several robot cables detected. Connect one robot at a time.")
     if not matches:
-        print("No matching wired address. Check the cable or select a robot.")
-        return [choose(), "--check" if check else "--stage"]
+        print("Select a robot to check its Ethernet connection.")
+        model = choose()
+        if model == "a2w" and choose_dock():
+            return ["a2w", "--dock", action]
+        return [model, action]
     dev, ip = next(iter(matches))
     model = targets[ip]
+    # The subnet alone identifies neither the robot nor its intended main computer.
+    if ip == "192.168.123.162" and sys.stdin.isatty() and choose_dock():
+        return ["a2w", "--dock", action]
     print(f"Checking {MODELS.get(model, 'Unitree PC2')} on {dev} at {ip}.", flush=True)
-    return [model, "--host", ip, "--check" if check else "--stage"]
+    return [model, "--host", ip, action]
 
 
 def command(argv):
@@ -52,6 +69,7 @@ def command(argv):
     if args and args[0] in ("-h", "--help"):
         print("Usage: ./install.py [h2 | x2 | a2w] [--check | --stage]\n"
               "       ./install.py --auto-check | --auto-stage\n"
+              "       ./install.py a2w --dock --unit LABEL --check\n"
               "       ./install.py x2 --companion --help\n"
               "       ./install-over-cable.sh --config products/<model>.conf [options]\n"
               "Run without arguments for a menu. Use <model> --help for its options.")
@@ -76,6 +94,8 @@ def command(argv):
     else:
         raise SystemExit("Choose h2, x2 or a2w. Run ./install.py --help for examples.")
     script = "install.py"
+    if model == "a2w" and not args and sys.stdin.isatty() and choose_dock():
+        args.append("--dock")
     if model == "x2" and args and args[0] == "--companion":
         script = "companion.py"
         args.pop(0)
