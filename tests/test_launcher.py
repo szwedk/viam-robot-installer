@@ -38,7 +38,8 @@ class Launcher(unittest.TestCase):
         self.assertIn("--write-defaults", self.cli("./install.py", "x2", "--companion", "--help"))
 
     def test_automatic_mode_selects_one_direct_cable(self):
-        for model, ip in (("x2", "10.0.200.41"), ("x2", "10.0.1.41"), ("h2", "192.168.124.162")):
+        for model, ip in (("x2", "10.0.200.41"), ("x2", "10.0.1.41"), ("unitree", "192.168.124.162"),
+                          ("unitree", "192.168.123.162")):
             with self.subTest(model=model, ip=ip), patch("install.matching_links", return_value={("en0", ip)}):
                 for action in ("stage", "check"):
                     cmd = install.command(["--auto-" + action])
@@ -55,7 +56,7 @@ class Launcher(unittest.TestCase):
         self.assertEqual(exit.exception.code, 0)
 
     def test_offline_defaults(self):
-        for model, name, flags in [("h2", "Unitree H2", []), ("x2", "AgiBot X2", ["--companion"])]:
+        for model, name, flags in [("h2", "Unitree H2", []), ("a2w", "Unitree A2-W", []), ("x2", "AgiBot X2", ["--companion"])]:
             for command in [("./install.py", model), (CABLE, "--config", f"products/{model}.conf")]:
                 with self.subTest(command=command):
                     output = self.work / f"{model} settings.json"

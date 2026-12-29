@@ -1,4 +1,4 @@
-"""Check and prepare a Unitree H2 development computer. Run over SSH by install.py."""
+"""Check and prepare a Unitree development computer. Run over SSH by install.py."""
 
 import hashlib
 import ipaddress
@@ -18,6 +18,9 @@ import uuid
 VERSION = "1.3.1"
 SHA256 = "b4c4ab106a045b802ec5ca722b78e71acfd1980e410ac18dc33befa4548e0122"
 ADDRESSES = ("192.168.124.162", "192.168.123.162")
+HOSTS = {"unitree-h2-pc2": "h2", "unitree-a2w-pc2": "a2w",
+         "unitree-a2-w-pc2": "a2w", "unitree-a2-pc2": "a2w"}
+NAMES = {"h2": "Unitree H2", "a2w": "Unitree A2-W"}
 AGENT = Path("/opt/viam/bin/viam-agent")
 CREDENTIALS = Path("/etc/viam.json")
 DEFAULTS = Path("/etc/viam-defaults.json")
@@ -46,10 +49,10 @@ def prop(name, unit="viam-agent"):
     return run("systemctl", "show", unit, "-p", name, "--value")
 
 
-def verify_pc2(hostname, arch, cpu, interfaces, endpoint):
-    require(hostname.lower() == "unitree-h2-pc2" and arch == "x86_64"
+def verify_pc2(hostname, arch, cpu, interfaces, endpoint, product="h2"):
+    require(product in NAMES and HOSTS.get(hostname.lower()) == product and arch == "x86_64"
             and "Intel" in cpu and "i7-" in cpu,
-            "Expected the H2 Intel i7 development PC2. Check the cable and hostname.")
+            f"Expected {NAMES.get(product, product)} Intel i7 PC2. Check the model, cable and hostname.")
     target = ipaddress.ip_address(endpoint.split("%")[0])
     for dev in interfaces:
         ips = {ipaddress.ip_address(a["local"]) for a in dev["addr_info"]}
@@ -116,13 +119,13 @@ def advertising_name():
     return None
 
 
-def inspect(endpoint):
+def inspect(endpoint, product="h2"):
     cpu = Path("/proc/cpuinfo").read_text().split("\n\n")[0]
     interfaces = json.loads(run("ip", "-j", "address", "show"))
     for dev in interfaces:
         dev["wireless"] = is_wifi(Path("/sys/class/net") / dev["ifname"])
-    verify_pc2(platform.node(), platform.machine(), cpu, interfaces, endpoint)
-    info = dict(**radio_status(), state=state(), service=prop("ActiveState"))
+    verify_pc2(platform.node(), platform.machine(), cpu, interfaces, endpoint, product)
+    info = dict(hostname=platform.node().lower(), **radio_status(), state=state(), service=prop("ActiveState"))
     info["route"] = any(run("ip", family, "route", "show", "default") for family in ("-4", "-6"))
     if (info["bluetooth"] == "present" and prop("DropInPaths") == str(OVERRIDE)
             and info["service"] == "active" and not os.path.lexists(CREDENTIALS)):
@@ -190,7 +193,7 @@ def settings_for(interface, fragment, phone, manufacturer="Unitree", model="Unit
     if interface:
         settings["hotspot_interface"] = interface
     if fragment or phone:
-        require(fragment, "App setup needs an H2 fragment ID.")
+        require(fragment, "App setup needs a product fragment ID.")
         settings["fragment_id"] = str(uuid.UUID(fragment))
     if not phone:
         settings["hotspot_password"] = secrets.token_hex(8)
@@ -237,10 +240,38 @@ def start_setup(settings, phone):
         raise
 
 
-def install(endpoint, mode, upload, fragment, manufacturer, model, prefix):
+def server_in_group(group, proc=Path("/proc")):
+    if not group or group == "/":
+        return False
+    for path in proc.glob("[0-9]*/comm"):
+        try:
+            if path.read_text().strip() != "viam-server":
+                continue
+            groups = path.with_name("cgroup").read_text().splitlines()
+            if any(line.split(":", 2)[-1] == group for line in groups):
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+def check_link(info, part_id):
+    require(info["state"] == "machine file present" and info["service"] == "active"
+            and prop("UnitFileState") == "enabled", "PC2 needs an active, enabled Viam service.")
+    require(CREDENTIALS.is_file() and not CREDENTIALS.is_symlink() and
+            json.loads(CREDENTIALS.read_bytes()).get("cloud", {}).get("id") == part_id,
+            "This file does not match the Viam part on PC2.")
+    require(EXEC in prop("ExecStart") and server_in_group(prop("ControlGroup")),
+            "Viam Server is not running under the linked agent on this PC2. Check its logs.")
+
+
+def install(endpoint, product, mode, upload, fragment, manufacturer, model, prefix):
     require(os.geteuid() == 0, "PC2 administrator access is required.")
     os.umask(0o077)
-    info = inspect(endpoint)
+    info = inspect(endpoint, product)
+    if mode == "verify":
+        check_link(info, fragment)
+        return
     require(info["state"] in ("new", "staged"), "Existing Viam files found. Nothing replaced.")
     require(mode in ("stage", "phone", "hotspot", "wired"), "Unknown setup option.")
     require(mode != "hotspot" or info["hotspot"], "A managed Wi-Fi adapter with AP support is required.")
@@ -266,8 +297,11 @@ def install(endpoint, mode, upload, fragment, manufacturer, model, prefix):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 2:
-            print(json.dumps(inspect(sys.argv[1])))
+        product = sys.argv[2]
+        require(product in NAMES, "Unknown Unitree profile.")
+        OVERRIDE = OVERRIDE.with_name(product + ".conf")
+        if len(sys.argv) == 3:
+            print(json.dumps(inspect(sys.argv[1], product)))
         else:
             install(*sys.argv[1:])
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:

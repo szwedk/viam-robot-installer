@@ -16,6 +16,10 @@ from ethernet import cable
 from pc2 import validate_machine
 from profile_config import PROFILE, SHA256, VERSION, get_agent, read_profile
 
+# This script also runs directly from products/x2.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from products.viam_check import check_main, confirm_in_viam, machine_file, validate_demo
+
 
 @contextmanager
 def connection(ip, identity=None, unit=None):
@@ -72,56 +76,6 @@ def foreground(command, data):
             raise SystemExit("Session ended unexpectedly. Verify PC2 before reconnecting.")
 
 
-def machine_file(path):
-    path = path.expanduser()
-    if not path.is_file() or path.stat().st_size > 1_048_576:
-        raise SystemExit("Choose a Viam machine JSON file up to 1 MiB.")
-    return path.read_bytes()
-
-
-def check_main(unit, machine, part):
-    if not part.main_part or (unit and machine.name != unit):
-        raise SystemExit("Choose this robot's main part. Add extra computers as sub-parts on the same machine.")
-
-
-async def confirm_in_viam(data, unit, live):
-    try:
-        from viam.app.viam_client import ViamClient
-        from viam.robot.client import RobotClient
-        from viam.rpc.dial import DialOptions
-    except ImportError:
-        raise SystemExit("Install viam-sdk in a Python environment to check the machine in Viam.")
-    cloud = json.loads(data)["cloud"]
-    key = cloud.get("api_key")
-    if not key:
-        raise SystemExit("Verification needs a cloud credentials file with the machine API key.")
-    auth = dict(api_key_id=key["id"], api_key=key["key"])
-    try:
-        app = await ViamClient.create_from_dial_options(DialOptions.with_api_key(**auth))
-        try:
-            part = await app.app_client.get_robot_part(cloud["id"])
-            machine = await app.app_client.get_robot(part.robot)
-            check_main(unit, machine, part)
-            print(f"Viam machine      {machine.name} / {part.name} (main)")
-        finally:
-            app.close()
-        if live:
-            from google.protobuf.json_format import MessageToDict
-            robot = await RobotClient.at_address(part.fqdn, RobotClient.Options.with_api_key(**auth))
-            try:
-                report = MessageToDict(await robot.get_machine_status())
-                resources = report.get("resources", [])
-                if report.get("state") != "STATE_RUNNING" or any(
-                        r.get("state") != "STATE_READY" or r.get("error") for r in resources):
-                    raise SystemExit("Viam responded but the machine or its resources are not ready. Check Logs.")
-                print(f"Viam live         Server {(await robot.get_version()).version}, "
-                      f"{len(resources)} resources ready")
-            finally:
-                await robot.close()
-    except Exception:
-        raise SystemExit("Viam verification failed. Check the credentials, internet connection and Viam Logs.")
-
-
 def setup(remote, args):
     info = remote("probe")
     env = info["target"]
@@ -154,7 +108,7 @@ def setup(remote, args):
     if verify:
         data = machine_file(verify)
         if (state != "linked" or not status["active"]
-                or validate_machine(data, persistent=True) != status["part"]):
+                or validate_demo(data) != status["part"]):
             raise SystemExit("Check that PC2 is running and the file belongs to its linked Viam part.")
         asyncio.run(asyncio.wait_for(confirm_in_viam(data, unit, True), timeout=45))
         return
@@ -164,7 +118,7 @@ def setup(remote, args):
         if state != "staged":
             raise SystemExit("Use an unlinked PC2 with the agent staged first.")
         data = machine_file(link or args.run)
-        part_id = validate_machine(data, persistent=bool(link))
+        part_id = validate_demo(data) if link else validate_machine(data)
         print("Use one Viam machine per robot. This starts the software configured on that machine.")
         if link:
             print("Viam part        ", part_id)

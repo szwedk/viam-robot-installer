@@ -6,13 +6,13 @@ from pathlib import Path
 import subprocess
 import sys
 
-from products.h2.pc2 import ADDRESSES
+from products.unitree.pc2 import ADDRESSES
 from products.x2.ethernet import matching_links
 from products.x2.profile_config import WIRED
 
 ROOT = Path(__file__).resolve().parent
 PRODUCTS = ROOT / "products"
-MODELS = {"h2": "Unitree H2", "x2": "AgiBot X2"}
+MODELS = {"h2": "Unitree H2", "x2": "AgiBot X2", "a2w": "Unitree A2-W"}
 
 
 def choose():
@@ -28,7 +28,7 @@ def choose():
 
 
 def automatic(check):
-    targets = {**dict.fromkeys(ADDRESSES, "h2"), **dict.fromkeys(WIRED, "x2")}
+    targets = {**dict.fromkeys(ADDRESSES, "unitree"), **dict.fromkeys(WIRED, "x2")}
     matches = matching_links(targets)
     if len(matches) > 1:
         raise SystemExit("Several robot cables detected. Connect one robot at a time.")
@@ -37,7 +37,7 @@ def automatic(check):
         return [choose(), "--check" if check else "--stage"]
     dev, ip = next(iter(matches))
     model = targets[ip]
-    print(f"Checking {MODELS[model]} on {dev} at {ip}.", flush=True)
+    print(f"Checking {MODELS.get(model, 'Unitree PC2')} on {dev} at {ip}.", flush=True)
     return [model, "--host", ip, "--check" if check else "--stage"]
 
 
@@ -46,8 +46,11 @@ def command(argv):
     profile = None
     if args in (["--auto-stage"], ["--auto-check"]):
         args = automatic(args[0] == "--auto-check")
+        if args[0] == "unitree":
+            # H2 and A2-W share both PC2 addresses. Identify the host after SSH.
+            return [sys.executable, str(PRODUCTS / "unitree" / "install.py"), *args[1:]]
     if args and args[0] in ("-h", "--help"):
-        print("Usage: ./install.py [h2 | x2] [--check | --stage]\n"
+        print("Usage: ./install.py [h2 | x2 | a2w] [--check | --stage]\n"
               "       ./install.py --auto-check | --auto-stage\n"
               "       ./install.py x2 --companion --help\n"
               "       ./install-over-cable.sh --config products/<model>.conf [options]\n"
@@ -61,7 +64,7 @@ def command(argv):
         installers = [s.partition("=")[2].partition("#")[0].strip() for s in
                       profile.read_text().splitlines() if s.strip().startswith("INSTALLER=")]
         if len(installers) != 1 or installers[0] not in MODELS:
-            raise SystemExit("Unknown robot profile. Choose products/h2.conf or products/x2.conf.")
+            raise SystemExit("Unknown robot profile. Select a profile in products/.")
         model = installers[0]
     elif args and args[0] in MODELS:
         model = args.pop(0)
@@ -71,7 +74,7 @@ def command(argv):
         # Preserve the original standalone H2 command line.
         model = "h2"
     else:
-        raise SystemExit("Choose h2 or x2. Run ./install.py --help for examples.")
+        raise SystemExit("Choose h2, x2 or a2w. Run ./install.py --help for examples.")
     script = "install.py"
     if model == "x2" and args and args[0] == "--companion":
         script = "companion.py"
