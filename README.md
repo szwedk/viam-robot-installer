@@ -35,7 +35,7 @@ Use **one Viam machine per robot**. PC2 is the main part. Add other computers as
 <details>
 <summary><strong>Unitree A2-W · Wheeled quadruped</strong></summary>
 
-**Switch the robot off before connecting or removing the round plug.** Attach the 8+2 Ethernet adapter to [body port 6 or 7](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8), then power on. Choose **Unitree A2-W** if prompted. For a connection check without signing in, run `./install.py a2w --cable-only`.
+**Switch the robot off before connecting or removing the round plug.** Attach the 8+2 Ethernet adapter to [top dock port 4](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=34) or [body port 6 or 7](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8), then power on. Choose **Unitree A2-W** if prompted. For a connection check without signing in, run `./install.py a2w --cable-only`.
 
 [A2-W setup and demo](products/a2w/README.md) · [Profile](products/a2w.conf)
 

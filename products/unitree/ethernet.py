@@ -9,6 +9,7 @@ import time
 from products.x2.ethernet import direct, mac_links, matching_links, output
 
 PC2 = ("192.168.123.162", "192.168.124.162")
+DOCK = "192.168.123.164"
 NO_CABLE = ("Power off before changing round connectors. Check the PC2 cable. Set only the wired adapter to 192.168.123.99/24 "
             "or 192.168.124.99/24 with no gateway, then retry.")
 
@@ -58,28 +59,39 @@ def _responds(dev, host):
     return False
 
 
-@contextmanager
 def wired_pc2(requested=None):
-    """Yield a single PC2 IPv4 target. Restore our temporary Mac address on exit."""
+    """Only the Intel developer computer can be an installation target."""
     if requested is not None:
         if requested.startswith("unitree@"):
             requested = requested.split("@", 1)[1]
         if requested not in PC2:
             raise SystemExit("Use the wired PC2 address 192.168.123.162 or 192.168.124.162.")
-    hosts = (requested,) if requested else PC2
+    return _wired((requested,) if requested else PC2, "PC2")
+
+
+def wired_dock():
+    """Direct Ethernet for the optional A2-W dock connectivity check."""
+    return _wired((DOCK,), "A2-W dock")
+
+
+@contextmanager
+def _wired(hosts, label):
     matches = matching_links(hosts)
     if len(matches) > 1:
-        raise SystemExit("Several PC2 links found. Connect one robot at a time or use --host.")
+        raise SystemExit(f"Several {label} links found. Connect one robot at a time or use --host.")
     if matches:
         yield matches.pop()[1]
         return
 
     cable = _candidate() if sys.platform == "darwin" and sys.stdin.isatty() else None
     if not cable:
+        if hosts == (DOCK,):
+            raise SystemExit("No direct A2-W dock link. With power off, connect dock port 4. "
+                             "Power on and use 192.168.123.99/24 on Ethernet with no gateway.")
         raise SystemExit(NO_CABLE)
     dev, service = cable
     addresses = [host.rsplit(".", 1)[0] + ".99" for host in hosts]
-    print(f"{service} ({dev}) has a self-assigned address. PC2 needs a direct cable.")
+    print(f"{service} ({dev}) has a self-assigned address. Checking {label}.")
     prompt = f"Temporarily use {' then '.join(addresses)} on {service} and restore DHCP afterward? [y/N] "
     if input(prompt).strip().lower() not in ("yes", "y"):
         raise SystemExit("Ethernet left unchanged.")
@@ -100,7 +112,7 @@ def wired_pc2(requested=None):
             if _responds(dev, host) and _temporary(dev, service, attempted) and direct(dev, host):
                 yield host
                 return
-        raise SystemExit("PC2 did not reply. Power off before changing round connectors.")
+        raise SystemExit(f"{label} did not reply. Power off before changing round connectors.")
     finally:
         if _temporary(dev, service, attempted):
             subprocess.run(["networksetup", "-setdhcp", service], check=True, timeout=10)

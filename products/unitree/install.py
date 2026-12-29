@@ -276,7 +276,10 @@ def main(product="h2"):
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", "--dry-run", action="store_true", help="check PC2 without making changes")
     action.add_argument("--stage", action="store_true", help="install and wait for setup without changing networking")
-    action.add_argument("--cable-only", action="store_true", help="ping PC2 without signing in")
+    cable_help = "ping PC2 without signing in"
+    if product == "a2w":
+        cable_help += ", or use --host 192.168.123.164 to ping the dock"
+    action.add_argument("--cable-only", action="store_true", help=cable_help)
     action.add_argument("--verify", type=Path, metavar="FILE", help="verify the installed part and live Viam status")
     action.add_argument("--link", type=Path, metavar="FILE", help="link a demo using --unit and its Viam credentials")
     action.add_argument("--config", type=Path, metavar="FILE", help="connect using an existing viam.json")
@@ -311,13 +314,23 @@ def main(product="h2"):
             raise SystemExit("Choose a new file for --write-defaults. Nothing was replaced.")
         return
 
+    def ping(host, label):
+        wait = "1500" if sys.platform == "darwin" else "2"
+        result = subprocess.run(["ping", "-n", "-c", "3", "-W", wait, host],
+                                capture_output=True, timeout=10)
+        pc2.require(result.returncode == 0, f"No {label} reply. Check power and the Ethernet cable.")
+        print(f"{label} address {host} replied. Use --check to verify PC2 before installation.")
+
+    if product == "a2w" and args.cable_only:
+        from products.unitree.ethernet import DOCK, wired_dock
+        if args.host in (DOCK, "unitree@" + DOCK):
+            with wired_dock() as host:
+                ping(host, "A2-W dock")
+            return
+
     def dispatch(host):
         if args.cable_only:
-            wait = "1500" if sys.platform == "darwin" else "2"
-            result = subprocess.run(["ping", "-c", "1", "-W", wait, host], capture_output=True, timeout=6)
-            pc2.require(not result.returncode, "No PC2 reply. Check the robot's power, Ethernet port and cable.")
-            print(f"{host} replied. Use --check to verify the model before installation.")
-            return
+            return ping(host, "PC2")
         options = (args.unit, args.identity) if args.unit or args.identity else ()
         with connection(host, *options) as remote:
             run_profile(remote, host, args, product)

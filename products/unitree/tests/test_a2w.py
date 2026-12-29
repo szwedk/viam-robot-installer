@@ -160,6 +160,24 @@ class A2W(unittest.TestCase):
                 install.main("a2w")
             connect.assert_not_called()
 
+    def test_dock_ping_never_opens_an_install_session(self):
+        dock = "192.168.123.164"
+        with patch("sys.argv", ["install.py", "--cable-only", "--host", "unitree@" + dock]), \
+                patch("products.unitree.ethernet.matching_links", return_value={("en0", dock)}), \
+                patch("subprocess.run", return_value=Mock(returncode=0)) as ping, \
+                patch("install.connection") as connect:
+            install.main("a2w")
+            self.assertEqual(ping.call_args.args[0][:4], ["ping", "-n", "-c", "3"])
+            self.assertEqual(ping.call_args.args[0][-1], dock)
+            connect.assert_not_called()
+
+    def test_dock_ip_is_never_an_install_target(self):
+        for action in ("--stage", "--check"):
+            with patch("sys.argv", ["install.py", action, "--host", "192.168.123.164"]), \
+                    patch("install.connection") as connect, self.assertRaises(SystemExit):
+                install.main("a2w")
+            connect.assert_not_called()
+
     def test_wrong_profile_fails_before_ssh(self):
         with self.assertRaises(SystemExit):
             install.load_profile(install.PROFILE, "a2w")

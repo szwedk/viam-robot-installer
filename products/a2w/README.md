@@ -1,13 +1,16 @@
 # Unitree A2-W
 
-**Switch the A2-W off before connecting or removing a round plug.** Under the robot’s left side cover, locate port 6 or 7 using the [connector diagram on page 8](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8). Connect the Unitree 8+2 Ethernet adapter and laptop, then power on. Keep the quadruped stationary during setup.
+**Switch the A2-W off before connecting or removing a round plug.** Connect the Unitree 8+2 Ethernet adapter to one of the ports below, then power on. Keep the quadruped stationary during setup.
 
-| [Body port](https://support.unitree.com/home/en/A2_SDK_Development_Guide/develop_module) | PC2 address | Laptop address if needed |
+| Connection | PC2 address | Laptop address if needed |
 | --- | --- | --- |
-| 6 · Ethernet 2 | 192.168.124.162 | 192.168.124.99/24 |
-| 7 · Ethernet 1 | 192.168.123.162 | 192.168.123.99/24 |
+| [Top dock 4](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=34) · middle round socket beside USB-C | 192.168.123.162 | 192.168.123.99/24 |
+| [Body 6](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8) · Ethernet 2 | 192.168.124.162 | 192.168.124.99/24 |
+| [Body 7](https://docs.mybotshop.de/downloads/A2W_User_Manual.pdf#page=8) · Ethernet 1 | 192.168.123.162 | 192.168.123.99/24 |
 
-Both addresses lead to the same Intel Core i7 development computer (PC2). Leave PC1 and the optional compute dock alone. Keep Wi-Fi as the laptop’s internet connection and leave the Ethernet gateway blank.
+Both PC2 addresses lead to the same [Intel Core i7 development computer](https://support.unitree.com/home/en/A2_SDK_Development_Guide/develop_module). Leave dock port 5 connected to body port 7. Keep Wi-Fi as the laptop’s internet connection and leave the Ethernet gateway blank.
+
+The dock has its own computer at `192.168.123.164`. Run `./install.py a2w --cable-only --host 192.168.123.164` to test it. If only the dock responds, check the dock-to-body connection with power off. Installation targets PC2.
 
 ## Install
 

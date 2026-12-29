@@ -43,7 +43,7 @@ class UnitreeCable(unittest.TestCase):
     def execute(self, command, **kwargs):
         if command[0] == "ping":
             self.assertEqual(command[:3], ["ping", "-b", self.dev])
-            self.assertIn(command[-1], ethernet.PC2)
+            self.assertIn(command[-1], (*ethernet.PC2, ethernet.DOCK))
             return subprocess.CompletedProcess(command, int(command[-1] != self.online))
         self.assertEqual(command[0], "networksetup")
         self.assertEqual(command[2], self.name)
@@ -56,6 +56,13 @@ class UnitreeCable(unittest.TestCase):
             self.assertEqual(command[1], "-setdhcp")
             self.info = self.dhcp
             self.changes.append("dhcp")
+
+    def test_dock_uses_only_control_network_then_restores(self):
+        self.online = ethernet.DOCK
+        with ethernet.wired_dock() as ip:
+            self.assertEqual(ip, "192.168.123.164")
+            self.assertEqual(self.changes, ["192.168.123.99"])
+        self.assertEqual(self.changes[-1], "dhcp")
 
     def test_direct_needs_no_network_changes(self):
         self.routes.return_value = {(self.dev, self.alt)}
