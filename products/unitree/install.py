@@ -158,7 +158,7 @@ def choose(info, args):
             raise SystemExit("Use --unit with the robot label to connect a demo machine file.")
         print()
         for index, (key, label) in enumerate(options.items(), 1):
-            preferred = " (profile)" if key == MODES[args.profile["MODE"]] else ""
+            preferred = " (profile)" if key == MODES.get(args.profile.get("MODE")) else ""
             print(f"  {index}   {label}{preferred}")
         choice = input("\nChoose a number or press Return to exit   ").strip()
         if not choice:

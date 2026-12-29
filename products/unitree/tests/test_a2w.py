@@ -226,6 +226,15 @@ class Dock(unittest.TestCase):
             confirm.assert_awaited_once_with(data, opts.unit, check, pc2_subpart=True)
             self.assertEqual(remote.call_count, 2 if check else 1)
 
+    def test_dock_menu_without_wireless_defaults(self):
+        profile = install.load_profile(install.PRODUCTS / "a2w/dock.conf", "a2w")
+        args = options(dock=True, profile=profile)
+        with patch("builtins.input", return_value="1"):
+            self.assertEqual(install.choose(json.loads(status()), args), "stage")
+        with patch("builtins.input", side_effect=["1", "my-demo.json"]):
+            self.assertEqual(install.choose(json.loads(status(state="staged")), args), "wired")
+            self.assertEqual(args.config, Path("my-demo.json"))
+
     def test_dock_requires_asset_label_and_preserves_network(self):
         for args in (["--check"], ["--stage"], ["--unit", "a", "--mode", "portal"],
                      ["--unit", "a", "--fragment", PART], ["--unit", "a", "--host", IP],
